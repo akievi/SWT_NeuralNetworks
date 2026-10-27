@@ -10,12 +10,10 @@ namespace NeuralNetworks_1
 {
     class nnMath
     {
-        // Die Gewichtsmatrizen sind als [spalte, reihe] abgelegt (siehe nn3S.createWeightMatrizes):
-        // erster Index = Eingangsknoten, zweiter Index = Zielknoten. Eine Reihe gehoert also zu einem Zielknoten.
         public double[] matrixMult(double[,] weightMat, double[] inputMat)
         {
-            int rows = weightMat.GetLength(1);   // Anzahl Zielknoten
-            int cols = weightMat.GetLength(0);   // Anzahl Eingangsknoten
+            int rows = weightMat.GetLength(1);
+            int cols = weightMat.GetLength(0);
             double[] output = new double[rows];
             for (int i = 0; i < rows; i++)
             {
@@ -35,10 +33,6 @@ namespace NeuralNetworks_1
                 output[i] = 1.0 / (1.0 + Math.Exp(-matrixMultResult[i]));
             }
             return output;
-        }
-        public void helloWorld()
-        {
-            
         }
     }
 }
