@@ -25,11 +25,10 @@
         </DataGrid>
 
         <StackPanel Grid.Column="1" Width="160" Margin="15,10,0,0" Spacing="4">
-            <Label Content="Just click on:"/>
-            <Label Content="CreateButton -&gt; QueryButton" Margin="0,0,0,40"/>
+            <TextBlock x:Name="statusTextBlock" Text="Click CreateButton first." TextWrapping="Wrap" Margin="0,0,0,40"/>
 
             <Label Content="Learning Rate"/>
-            <TextBox Text="TextBox"/>
+            <TextBox x:Name="learningRateTextBox" Text="0.1"/>
             <Label Content="Input Nodes"/>
             <TextBox x:Name="inputTextBox" Text="3"/>
             <Label Content="Hidden Nodes"/>
@@ -38,8 +37,8 @@
             <TextBox x:Name="outputTextBox" Text="3" Margin="0,0,0,40"/>
 
             <Button x:Name="createButton" Content="CreateButton" HorizontalAlignment="Stretch" Click="createButton_Click"/>
-            <Button x:Name="trainButton" Content="TrainButton" HorizontalAlignment="Stretch"/>
-            <Button x:Name="queryButton" Content="QueryButton" HorizontalAlignment="Stretch" Click="queryButton_Click"/>
+            <Button x:Name="trainButton" Content="TrainButton" HorizontalAlignment="Stretch" Click="trainButton_Click" IsEnabled="False"/>
+            <Button x:Name="queryButton" Content="QueryButton" HorizontalAlignment="Stretch" Click="queryButton_Click" IsEnabled="False"/>
         </StackPanel>
     </Grid>
 </Window>
