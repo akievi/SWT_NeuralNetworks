@@ -3,12 +3,16 @@ using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using System.Globalization;
+using System.Linq;
 
 namespace NeuralNetworks_1;
 
 public partial class MainWindow : Window
 {
     int inodes = 3, hnodes = 3, onodes = 3;
+    double[] targets = Array.Empty<double>();
+    double learningRate = 0.1;
     nn3S? nn3SO;
     double[] inputs = Array.Empty<double>();
 
@@ -25,6 +29,7 @@ public partial class MainWindow : Window
         inputTextBox.AddHandler(TextInputEvent, inputTextBox_PreviewTextInput, RoutingStrategies.Tunnel);
         hiddenTextBox.AddHandler(TextInputEvent, hiddenTextBox_PreviewTextInput, RoutingStrategies.Tunnel);
         outputTextBox.AddHandler(TextInputEvent, outputTextBox_PreviewTextInput, RoutingStrategies.Tunnel);
+        learningRateTextBox.AddHandler(TextInputEvent, learningRateTextBox_PreviewTextInput, RoutingStrategies.Tunnel);
     }
 
     private void inputTextBox_PreviewTextInput(object? sender, TextInputEventArgs e)
@@ -42,43 +47,127 @@ public partial class MainWindow : Window
         e.Handled = !int.TryParse(e.Text, out _);
     }
 
+    private void learningRateTextBox_PreviewTextInput(object? sender, TextInputEventArgs e)
+    {
+        string text = e.Text ?? "";
+        e.Handled = !text.All(c => char.IsDigit(c) || c == '.' || c == ',');
+    }
+
     private void createButton_Click(object? sender, RoutedEventArgs e)
     {
-        if ((inodes != 0) && (hnodes != 0) && (onodes != 0))
-            nn3SO = new nn3S(inodes, hnodes, onodes, 0.1);
+        if (!int.TryParse(inputTextBox.Text, out int newInodes) || newInodes <= 0 ||
+            !int.TryParse(hiddenTextBox.Text, out int newHnodes) || newHnodes <= 0 ||
+            !int.TryParse(outputTextBox.Text, out int newOnodes) || newOnodes <= 0)
+        {
+            statusTextBlock.Text = "Node counts must be whole numbers greater than 0.";
+            return;
+        }
+        string rateText = (learningRateTextBox.Text ?? "").Replace(',', '.');
+
+        if (!double.TryParse(rateText, NumberStyles.Float, CultureInfo.InvariantCulture, out double newLearningRate)
+            || newLearningRate <= 0)
+        {
+            statusTextBlock.Text = "Learning Rate must be a number greater than 0, e.g. 0.1";
+            return;
+        }
+        inodes = newInodes;
+        hnodes = newHnodes;
+        onodes = newOnodes;
+        learningRate = newLearningRate;
+        nn3SO = new nn3S(inodes, hnodes, onodes, learningRate);   // statt fest 0.1
+
+        rows.Clear();
+        trainButton.IsEnabled = true;
+        queryButton.IsEnabled = true;
+        statusTextBlock.Text = "Network created.";
     }
 
     private void queryButton_Click(object? sender, RoutedEventArgs e)
     {
         if (nn3SO == null)
             return;
-
-        int i;
-        inputs = new double[inodes];
-
-        inputs[0] = 0.9;
-        inputs[1] = 0.1;
-        inputs[2] = 0.8;
-
+        createInputs();
         nn3SO.queryNN(inputs);
+        displayResults(false);
+        statusTextBlock.Text = "Queried.";
+    }
+
+    private void createInputs()
+    {
+        inputs = new double[inodes];
+        double[] exampleInputs = { 0.9, 0.1, 0.8 };
+        for (int i = 0; i < inodes; i++)
+        {
+            inputs[i] = exampleInputs[i % exampleInputs.Length];
+        }
+    }
+
+    private void trainButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (nn3SO == null)
+            return;
+
+        createInputs();
+
+        targets = new double[onodes];
+        for (int i = 0; i < onodes; i++)
+        {
+            targets[i] = 0.9;
+        }
+
+        nn3SO.train(inputs, targets);
+        displayResults(true);
+        statusTextBlock.Text = "Trained once.";
+    }
+
+    private void displayResults(bool trained)
+    {
+        if (nn3SO == null)
+            return;
 
         rows.Clear();
-        for (i = 0; i < inputs.Length; i++)
+        int rowCount = Math.Max(inodes, Math.Max(hnodes, onodes));
+        for (int i = 0; i < rowCount; i++)
         {
-            var data = new nodeRow {
-                inputValue = inputs[i].ToString(),
-                weightsIH = nn3SO.WIH[0, i].ToString() + "," + nn3SO.WIH[1, i].ToString() + "," + nn3SO.WIH[2, i].ToString(),
-                inputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_inputs[i]),
-                outputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_outputs[i]),
-                weightsHO = nn3SO.WHO[0, i].ToString() + "," + nn3SO.WHO[1, i].ToString() + "," + nn3SO.WHO[2, i].ToString(),
-                errorHidden = "0",
-                inputOutput = String.Format(" {0:0.##} ", nn3SO.Final_inputs[i]),
-                outputLayer = String.Format(" {0:0.##} ", nn3SO.Final_outputs[i]),
-                target = "0",
-                errorOutput = "0",
-            };
+            nodeRow data = new nodeRow();
+
+            if (i < inodes)
+            {
+                data.inputValue = inputs[i].ToString();
+                data.weightsIH = formatWeights(nn3SO.WIH, i);
+            }
+            if (i < hnodes)
+            {
+                data.inputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_inputs[i]);
+                data.outputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_outputs[i]);
+                data.weightsHO = formatWeights(nn3SO.WHO, i);
+                if (trained)
+                {
+                    data.errorHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_errors[i]);
+                }
+            }
+            if (i < onodes)
+            {
+                data.inputOutput = String.Format(" {0:0.##} ", nn3SO.Final_inputs[i]);
+                data.outputLayer = String.Format(" {0:0.##} ", nn3SO.Final_outputs[i]);
+                if (trained)
+                {
+                    data.target = targets[i].ToString();
+                    data.errorOutput = String.Format(" {0:0.##} ", nn3SO.Output_errors[i]);
+                }
+            }
             rows.Add(data);
         }
+    }
+
+    private static string formatWeights(double[,] weights, int row)
+    {
+        string column = "";
+        for (int j = 0; j < weights.GetLength(1); j++)
+        {
+            column += String.Format(" {0:0.##}, ", weights[row, j]);
+        }
+        return column;
     }
 }
 

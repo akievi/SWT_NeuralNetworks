@@ -18,9 +18,10 @@ namespace NeuralNetworks_1
         double[] output_errors;
         double[] hidden_errors;
         double learningRate;
+        nnMath nnMathO = new nnMath();
 
-        public double[,] WIH { get { return wih; } }
-        public double[,] WHO { get { return who; } }
+        public double[,] WIH { get { return wih; } set { wih = value; } }
+        public double[,] WHO { get { return who; } set { who = value; } }
         public double[] Hidden_inputs { get { return hidden_inputs; } }
         public double[] Hidden_outputs { get { return hidden_outputs; } }
         public double[] Final_inputs { get { return final_inputs; } }
@@ -66,8 +67,6 @@ namespace NeuralNetworks_1
 
         public void queryNN(double[] inputs)
         {
-            nnMath nnMathO = new nnMath();
-
             hidden_inputs = nnMathO.matrixMult(wih, inputs);
             hidden_outputs = nnMathO.activationFunction(hidden_inputs);
 
@@ -77,8 +76,6 @@ namespace NeuralNetworks_1
 
         public void train(double[] inputs, double[] targets)
         {
-            nnMath nnMathO = new nnMath();
-
             // error calculation
             queryNN(inputs);
             output_errors = new double[targets.Length];
@@ -89,6 +86,11 @@ namespace NeuralNetworks_1
             }
             hidden_errors = nnMathO.matrixMult(nnMathO.transpose(who), output_errors);
 
+            updateWeights(inputs);
+        }
+
+        public void updateWeights(double[] inputs)
+        {
             // weight correction for hidden- to output-layer
             double[] oneMinusFinalOutputs = new double[final_outputs.Length];
             for (int i = 0; i < final_outputs.Length; i++)
@@ -99,7 +101,7 @@ namespace NeuralNetworks_1
 
             double[,] deltaWHO = nnMathO.fullMatrixMult(hidden_outputs, deltaOutput);
             deltaWHO = nnMathO.matrixScale(deltaWHO, learningRate);
-            who = nnMathO.matrixSum(who, deltaWHO);
+            WHO = nnMathO.matrixSum(who, deltaWHO);
 
             // weight correction for input- to hidden-layer
             double[] oneMinusHiddenOutputs = new double[hidden_outputs.Length];
@@ -111,7 +113,7 @@ namespace NeuralNetworks_1
 
             double[,] deltaWIH = nnMathO.fullMatrixMult(inputs, deltaHidden);
             deltaWIH = nnMathO.matrixScale(deltaWIH, learningRate);
-            wih = nnMathO.matrixSum(wih, deltaWIH);
+            WIH = nnMathO.matrixSum(wih, deltaWIH);
         }
 
         private static double[] flatten(double[,] m)
