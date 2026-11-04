@@ -45,7 +45,7 @@ public partial class MainWindow : Window
     private void createButton_Click(object? sender, RoutedEventArgs e)
     {
         if ((inodes != 0) && (hnodes != 0) && (onodes != 0))
-            nn3SO = new nn3S(inodes, hnodes, onodes);
+            nn3SO = new nn3S(inodes, hnodes, onodes, 0.1);
     }
 
     private void queryButton_Click(object? sender, RoutedEventArgs e)
