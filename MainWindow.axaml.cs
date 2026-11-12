@@ -10,7 +10,7 @@ namespace NeuralNetworks_1;
 
 public partial class MainWindow : Window
 {
-    int inodes = 3, hnodes = 3, onodes = 3;
+    int inodes = 784, hnodes = 100, onodes = 10;
     double[] targets = Array.Empty<double>();
     double learningRate = 0.1;
     nn3S? nn3SO;
@@ -118,6 +118,20 @@ public partial class MainWindow : Window
         nn3SO.train(inputs, targets);
         displayResults(true);
         statusTextBlock.Text = "Trained once.";
+    }
+    private void openTrainButton_Click(object? sender, RoutedEventArgs e)
+    {
+        // Implementation for opening the training data
+    }
+
+    private void loadWeightButton_Click(object? sender, RoutedEventArgs e)
+    {
+        // Implementation for loading weights
+    }
+
+    private void openTestButton_Click(object? sender, RoutedEventArgs e)
+    {
+        // Implementation for opening the test data
     }
 
     private void displayResults(bool trained)
