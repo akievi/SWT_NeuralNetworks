@@ -325,7 +325,7 @@ public partial class MainWindow : Window
         {
             Title = "Open Testing File",
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt", "*.csv" } } }
         });
 
         if (files.Count == 0)
