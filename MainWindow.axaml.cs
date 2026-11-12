@@ -5,6 +5,12 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using System.Globalization;
 using System.Linq;
+using Avalonia.Platform.Storage;
+using System.IO;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using System.Runtime.InteropServices;
 
 namespace NeuralNetworks_1;
 
@@ -15,6 +21,8 @@ public partial class MainWindow : Window
     double learningRate = 0.1;
     nn3S? nn3SO;
     double[] inputs = Array.Empty<double>();
+    int trainCount;
+    string? trainFile;
 
     // Avalonia's DataGrid has no Items.Add(), rows are added to the ItemsSource collection
     readonly ObservableCollection<nodeRow> rows = new ObservableCollection<nodeRow>();
@@ -101,27 +109,78 @@ public partial class MainWindow : Window
             inputs[i] = exampleInputs[i % exampleInputs.Length];
         }
     }
+    private int readInputs(string line)
+    {
+        string[] werte = line.Split(',');
+        inputs = new double[inodes];
+        for (int i = 1; i < werte.Length; i++)
+        {
+            inputs[i - 1] = double.Parse(werte[i]) * 0.99 / 255.0 + 0.01; 
+        }
+        return int.Parse(werte[0]);
+    }
 
-    private void trainButton_Click(object? sender, RoutedEventArgs e)
+    private async void trainButton_Click(object? sender, RoutedEventArgs e)
     {
         if (nn3SO == null)
-            return;
-
-        createInputs();
-
-        targets = new double[onodes];
-        for (int i = 0; i < onodes; i++)
         {
-            targets[i] = 0.9;
+            return;
+        }
+        if (trainFile == null)
+        {
+            statusTextBlock.Text = "Open a training file first.";
+            return;
+        }
+        if (!int.TryParse(epochenBox.Text, out int epochen) || epochen <= 0)
+        {
+            statusTextBlock.Text = "Epochen must be a whole number greater than 0.";
+            return;
         }
 
-        nn3SO.train(inputs, targets);
+        trainCount = 0;
+        for (int epoche = 0; epoche < epochen; epoche++)
+        {
+            using (StreamReader sr = new StreamReader(trainFile))
+            {
+                string? line;
+                while ((line = sr.ReadLine()) != null && line != "")
+                {
+                    int label = readInputs(line);
+                    targets = new double[onodes];
+                    for (int i = 0; i < onodes; i++)
+                    {
+                        targets[i] = 0.01;
+                    }
+                    targets[label] = 0.99;
+                    nn3SO.train(inputs, targets);
+                    if (checkBoxImage.IsChecked == true)
+                    {
+                        showImage(line);
+                        await new NextDialog().ShowDialog(this);
+                    }
+                    trainCount++;
+                }
+            }
+        }
         displayResults(true);
-        statusTextBlock.Text = "Trained once.";
+        statusTextBlock.Text = "Trained " + trainCount + " times.";
     }
-    private void openTrainButton_Click(object? sender, RoutedEventArgs e)
+    private async void openTrainButton_Click(object? sender, RoutedEventArgs e)
     {
-        // Implementation for opening the training data
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open Training File",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+        });
+
+        if (files.Count == 0)
+        {
+            return;   // Dialog abgebrochen
+        }
+
+        trainFile = files[0].TryGetLocalPath();
+        statusTextBlock.Text = "Training file: " + System.IO.Path.GetFileName(trainFile);
     }
 
     private void loadWeightButton_Click(object? sender, RoutedEventArgs e)
@@ -148,13 +207,11 @@ public partial class MainWindow : Window
             if (i < inodes)
             {
                 data.inputValue = inputs[i].ToString();
-                data.weightsIH = formatWeights(nn3SO.WIH, i);
             }
             if (i < hnodes)
             {
                 data.inputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_inputs[i]);
                 data.outputHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_outputs[i]);
-                data.weightsHO = formatWeights(nn3SO.WHO, i);
                 if (trained)
                 {
                     data.errorHidden = String.Format(" {0:0.##} ", nn3SO.Hidden_errors[i]);
@@ -173,7 +230,6 @@ public partial class MainWindow : Window
             rows.Add(data);
         }
     }
-
     private static string formatWeights(double[,] weights, int row)
     {
         string column = "";
@@ -182,6 +238,33 @@ public partial class MainWindow : Window
             column += String.Format(" {0:0.##}, ", weights[row, j]);
         }
         return column;
+    }
+    // Zeigt die Ziffer aus einer Datenzeile als 28x28-Graustufenbild an
+    private void showImage(string line)
+    {
+        string[] werte = line.Split(',');
+        WriteableBitmap bild = new WriteableBitmap(new PixelSize(28, 28), new Vector(96, 96),
+                                                    PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        using (ILockedFramebuffer speicher = bild.Lock())
+        {
+            // pro Bildzeile: 28 Pixel mit je 4 Bytes (Blau, Gruen, Rot, Deckkraft)
+            byte[] zeile = new byte[28 * 4];
+            for (int y = 0; y < 28; y++)
+            {
+                for (int x = 0; x < 28; x++)
+                {
+                    // werte[0] ist das Label, die Pixel beginnen bei werte[1]
+                    byte grau = (byte)int.Parse(werte[1 + y * 28 + x]);
+                    zeile[x * 4 + 0] = grau;   // Blau
+                    zeile[x * 4 + 1] = grau;   // Gruen
+                    zeile[x * 4 + 2] = grau;   // Rot
+                    zeile[x * 4 + 3] = 255;    // voll deckend
+                }
+                // Bildzeile y an ihre Stelle im Bildspeicher kopieren
+                Marshal.Copy(zeile, 0, speicher.Address + y * speicher.RowBytes, zeile.Length);
+            }
+        }
+        numberImage.Source = bild;
     }
 }
 
