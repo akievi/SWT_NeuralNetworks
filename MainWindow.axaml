@@ -83,7 +83,7 @@
                             <Button x:Name="openTrainButton" Content="Open Training File" Click="openTrainButton_Click" />
                             <Button x:Name="trainButton" Grid.Column="1" Content="Train Network" Click="trainButton_Click" IsEnabled="False" />
                         </Grid>
-                        <Button x:Name="loadWeightButton" Content="Load Weight Matrices" Click="loadWeightButton_Click" IsEnabled="False" />
+                        <Button x:Name="loadWeightButton" Content="Load Weight Matrices" Click="loadWeightButton_Click" />
                     </StackPanel>
                 </Border>
 

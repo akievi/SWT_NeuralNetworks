@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     int trainCount;
     string? trainFile;
     string? testFile;
+    string? weightFile;
 
     // Avalonia's DataGrid has no Items.Add(), rows are added to the ItemsSource collection
     readonly ObservableCollection<nodeRow> rows = new ObservableCollection<nodeRow>();
@@ -193,7 +194,8 @@ public partial class MainWindow : Window
             }
         }
         displayResults(true);
-        statusTextBlock.Text = "Trained " + trainCount + " times.";
+        saveWeights(epochen);
+        statusTextBlock.Text = "Trained " + trainCount + " times. Weights saved at: " + Path.GetFileName(weightFile);
     }
     private async void openTrainButton_Click(object? sender, RoutedEventArgs e)
     {
@@ -213,9 +215,67 @@ public partial class MainWindow : Window
         statusTextBlock.Text = "Training file: " + System.IO.Path.GetFileName(trainFile);
     }
 
-    private void loadWeightButton_Click(object? sender, RoutedEventArgs e)
+    private async void loadWeightButton_Click(object? sender, RoutedEventArgs e)
     {
-        // Implementation for loading weights
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load Weight Matrices",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+        });
+        if (files.Count == 0)
+        {
+            return;
+        }
+        string? datei = files[0].TryGetLocalPath();
+        if (datei == null)
+        {
+            return;
+        }
+
+        using (StreamReader sr = new StreamReader(datei))
+        {
+            // Zeile 1: Netzgroesse lesen, daraus die Matrizen anlegen
+            string[] groesse = sr.ReadLine()!.Split(',');
+            int neuInodes = int.Parse(groesse[0]);
+            int neuHnodes = int.Parse(groesse[1]);
+            int neuOnodes = int.Parse(groesse[2]);
+            double[,] wih = new double[neuInodes, neuHnodes];
+            double[,] who = new double[neuHnodes, neuOnodes];
+
+            for (int i = 0; i < neuInodes; i++)
+            {
+                string[] werte = sr.ReadLine()!.Split(',');
+                for (int j = 0; j < neuHnodes; j++)
+                {
+                    wih[i, j] = double.Parse(werte[j], CultureInfo.InvariantCulture);
+                }
+            }
+
+            for (int i = 0; i < neuHnodes; i++)
+            {
+                string[] werte = sr.ReadLine()!.Split(',');
+                for (int j = 0; j < neuOnodes; j++)
+                {
+                    who[i, j] = double.Parse(werte[j], CultureInfo.InvariantCulture);
+                }
+            }
+
+            inodes = neuInodes;
+            hnodes = neuHnodes;
+            onodes = neuOnodes;
+            nn3SO = new nn3S(inodes, hnodes, onodes, learningRate);
+            nn3SO.WIH = wih;
+            nn3SO.WHO = who;
+        }
+
+        inputTextBox.Text = inodes.ToString();
+        hiddenTextBox.Text = hnodes.ToString();
+        outputTextBox.Text = onodes.ToString();
+        weightFile = datei;
+        trainButton.IsEnabled = true;
+        queryButton.IsEnabled = true;
+        statusTextBlock.Text = "Weights loaded: " + Path.GetFileName(datei);
     }
 
     private async void openTestButton_Click(object? sender, RoutedEventArgs e)
@@ -313,6 +373,45 @@ public partial class MainWindow : Window
             }
         }
         return highestValueIndex;
+    }
+    private void saveWeights(int epochen)
+    {
+        if (nn3SO == null || trainFile == null)
+        {
+            return;
+        }
+
+        string ordner = Path.GetDirectoryName(trainFile)!;
+        string name = "weights_" + inodes + "-" + hnodes + "-" + onodes
+                    + "_lr" + learningRate.ToString(CultureInfo.InvariantCulture)
+                    + "_ep" + epochen
+                    + "_" + Path.GetFileNameWithoutExtension(trainFile) + ".txt";
+        weightFile = Path.Combine(ordner, name);
+
+        using (StreamWriter sw = new StreamWriter(weightFile))
+        {
+            sw.WriteLine(inodes + "," + hnodes + "," + onodes);
+
+            for (int i = 0; i < inodes; i++)
+            {
+                string[] werte = new string[hnodes];
+                for (int j = 0; j < hnodes; j++)
+                {
+                    werte[j] = nn3SO.WIH[i, j].ToString("R", CultureInfo.InvariantCulture);
+                }
+                sw.WriteLine(string.Join(",", werte));
+            }
+
+            for (int i = 0; i < hnodes; i++)
+            {
+                string[] werte = new string[onodes];
+                for (int j = 0; j < onodes; j++)
+                {
+                    werte[j] = nn3SO.WHO[i, j].ToString("R", CultureInfo.InvariantCulture);
+                }
+                sw.WriteLine(string.Join(",", werte));
+            }
+        }
     }
 }
 
