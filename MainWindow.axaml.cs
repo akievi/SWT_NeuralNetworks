@@ -12,6 +12,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using System.Runtime.InteropServices;
 using Avalonia.Media;
+using System.Collections.Generic;
 
 namespace NeuralNetworks_1;
 
@@ -167,6 +168,10 @@ public partial class MainWindow : Window
             statusTextBlock.Text = "Epochen must be a whole number greater than 0.";
             return;
         }
+        List<string> lossZeilen = new List<string>();
+        lossZeilen.Add("images,loss");
+        double lossSumme = 0;
+        int lossAnzahl = 0;
 
         trainCount = 0;
         for (int epoche = 0; epoche < epochen; epoche++)
@@ -190,11 +195,35 @@ public partial class MainWindow : Window
                         await new NextDialog().ShowDialog(this);
                     }
                     trainCount++;
+
+                    lossSumme += outputLoss();
+                    lossAnzahl++;
+                    if (lossAnzahl == 1000)
+                    {
+                        lossZeilen.Add(trainCount + "," + (lossSumme / lossAnzahl).ToString("R", CultureInfo.InvariantCulture));
+                        lossSumme = 0;
+                        lossAnzahl = 0;
+                    }
+                    if (checkBoxImage.IsChecked == true)
+                    {
+                        showImage(line);
+                        await new NextDialog().ShowDialog(this);
+                    }
                 }
             }
         }
+        if (lossAnzahl > 0)
+        {
+            lossZeilen.Add(trainCount + "," + (lossSumme / lossAnzahl).ToString("R", CultureInfo.InvariantCulture));
+        }
+
         displayResults(true);
         saveWeights(epochen);
+        statusTextBlock.Text = "Trained " + trainCount + " times. Weights saved at: " + Path.GetFileName(weightFile);
+
+        string lossDatei = weightFile!.Replace("weights_", "loss_").Replace(".txt", ".csv");
+        File.WriteAllLines(lossDatei, lossZeilen);
+
         statusTextBlock.Text = "Trained " + trainCount + " times. Weights saved at: " + Path.GetFileName(weightFile);
     }
     private async void openTrainButton_Click(object? sender, RoutedEventArgs e)
@@ -412,6 +441,18 @@ public partial class MainWindow : Window
                 sw.WriteLine(string.Join(",", werte));
             }
         }
+    }
+    private double outputLoss()
+    {
+        double absOutputLossSum = 0;
+        if (nn3SO != null)
+        {
+            for (int i = 0; i < nn3SO.Output_errors.Length; i++)
+            {
+                absOutputLossSum += Math.Abs(nn3SO.Output_errors[i]);
+            }
+        }
+        return absOutputLossSum;
     }
 }
 
