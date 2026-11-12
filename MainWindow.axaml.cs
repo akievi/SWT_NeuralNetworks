@@ -11,6 +11,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using System.Runtime.InteropServices;
+using Avalonia.Media;
 
 namespace NeuralNetworks_1;
 
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     double[] inputs = Array.Empty<double>();
     int trainCount;
     string? trainFile;
+    string? testFile;
 
     // Avalonia's DataGrid has no Items.Add(), rows are added to the ItemsSource collection
     readonly ObservableCollection<nodeRow> rows = new ObservableCollection<nodeRow>();
@@ -90,24 +92,52 @@ public partial class MainWindow : Window
         statusTextBlock.Text = "Network created.";
     }
 
-    private void queryButton_Click(object? sender, RoutedEventArgs e)
+    private async void queryButton_Click(object? sender, RoutedEventArgs e)
     {
         if (nn3SO == null)
-            return;
-        createInputs();
-        nn3SO.queryNN(inputs);
-        displayResults(false);
-        statusTextBlock.Text = "Queried.";
-    }
-
-    private void createInputs()
-    {
-        inputs = new double[inodes];
-        double[] exampleInputs = { 0.9, 0.1, 0.8 };
-        for (int i = 0; i < inodes; i++)
         {
-            inputs[i] = exampleInputs[i % exampleInputs.Length];
+            statusTextBlock.Text = "Create a network first.";
+            return;
         }
+        if (testFile == null)
+        {
+            statusTextBlock.Text = "Open a test file first.";
+            return;
+        }
+
+        int richtig = 0;
+        int gesamt = 0;
+
+        using (StreamReader sr = new StreamReader(testFile))
+        {
+            string? line;
+            while ((line = sr.ReadLine()) != null && line != "")
+            {
+                // Netz abfragen
+                int label = readInputs(line);
+                nn3SO.queryNN(inputs);
+                int erkannt = maxIndex(nn3SO.Final_outputs);
+
+                // mitzaehlen und Performance nach jeder Abfrage aktualisieren
+                gesamt++;
+                if (erkannt == label)
+                {
+                    richtig++;
+                }
+                performanceBox.Text = ((double)richtig / gesamt).ToString("0.0000");
+                recognizedBox.Text = erkannt.ToString();
+
+                // Bild zeigen und auf OK warten
+                if (checkBoxImage.IsChecked == true)
+                {
+                    showImage(line);
+                    await new NextDialog().ShowDialog(this);
+                }
+            }
+        }
+
+        displayResults(false);
+        statusTextBlock.Text = "Queried " + gesamt + ", correct " + richtig + ".";
     }
     private int readInputs(string line)
     {
@@ -188,9 +218,22 @@ public partial class MainWindow : Window
         // Implementation for loading weights
     }
 
-    private void openTestButton_Click(object? sender, RoutedEventArgs e)
+    private async void openTestButton_Click(object? sender, RoutedEventArgs e)
     {
-        // Implementation for opening the test data
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open Testing File",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+        });
+
+        if (files.Count == 0)
+        {
+            return;   // Dialog abgebrochen
+        }
+
+        testFile = files[0].TryGetLocalPath();
+        statusTextBlock.Text = "Test file: " + System.IO.Path.GetFileName(testFile);
     }
 
     private void displayResults(bool trained)
@@ -230,15 +273,6 @@ public partial class MainWindow : Window
             rows.Add(data);
         }
     }
-    private static string formatWeights(double[,] weights, int row)
-    {
-        string column = "";
-        for (int j = 0; j < weights.GetLength(1); j++)
-        {
-            column += String.Format(" {0:0.##}, ", weights[row, j]);
-        }
-        return column;
-    }
     // Zeigt die Ziffer aus einer Datenzeile als 28x28-Graustufenbild an
     private void showImage(string line)
     {
@@ -265,6 +299,20 @@ public partial class MainWindow : Window
             }
         }
         numberImage.Source = bild;
+    }
+    private int maxIndex(double [] values)
+    {
+        int highestValueIndex = 0;
+        double highestValue = 0.0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] > highestValue)
+            {
+                highestValue = values[i];
+                highestValueIndex = i;
+            }
+        }
+        return highestValueIndex;
     }
 }
 
