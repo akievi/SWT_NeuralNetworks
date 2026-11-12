@@ -13,6 +13,7 @@ using Avalonia.Platform;
 using System.Runtime.InteropServices;
 using Avalonia.Media;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace NeuralNetworks_1;
 
@@ -129,6 +130,11 @@ public partial class MainWindow : Window
                 performanceBox.Text = ((double)richtig / gesamt).ToString("0.0000");
                 recognizedBox.Text = erkannt.ToString();
 
+                if (gesamt % 1000 == 0)
+                {
+                    await Task.Delay(1);
+                }
+
                 // Bild zeigen und auf OK warten
                 if (checkBoxImage.IsChecked == true)
                 {
@@ -172,7 +178,11 @@ public partial class MainWindow : Window
         lossZeilen.Add("images,loss");
         double lossSumme = 0;
         int lossAnzahl = 0;
-
+        
+        trainButton.IsEnabled = false;
+        queryButton.IsEnabled = false;
+        createButton.IsEnabled = false;
+        loadWeightButton.IsEnabled = false;
         trainCount = 0;
         for (int epoche = 0; epoche < epochen; epoche++)
         {
@@ -189,11 +199,6 @@ public partial class MainWindow : Window
                     }
                     targets[label] = 0.99;
                     nn3SO.train(inputs, targets);
-                    if (checkBoxImage.IsChecked == true)
-                    {
-                        showImage(line);
-                        await new NextDialog().ShowDialog(this);
-                    }
                     trainCount++;
 
                     lossSumme += outputLoss();
@@ -203,6 +208,8 @@ public partial class MainWindow : Window
                         lossZeilen.Add(trainCount + "," + (lossSumme / lossAnzahl).ToString("R", CultureInfo.InvariantCulture));
                         lossSumme = 0;
                         lossAnzahl = 0;
+                        statusTextBlock.Text = "Training... epoch " + (epoche + 1) + "/" + epochen + ", images: " + trainCount;
+                        await Task.Delay(1);
                     }
                     if (checkBoxImage.IsChecked == true)
                     {
@@ -216,6 +223,11 @@ public partial class MainWindow : Window
         {
             lossZeilen.Add(trainCount + "," + (lossSumme / lossAnzahl).ToString("R", CultureInfo.InvariantCulture));
         }
+
+        trainButton.IsEnabled = true;
+        queryButton.IsEnabled = true;
+        createButton.IsEnabled = true;
+        loadWeightButton.IsEnabled = true;
 
         displayResults(true);
         saveWeights(epochen);
