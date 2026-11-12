@@ -1,0 +1,524 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[ngerman]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{csquotes}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,frame=single,
+        framerule=0.3pt,rulecolor=\color{gray},breaklines=true,
+        keywordstyle=\color{blue!60!black},language=[Sharp]C}
+
+\title{Neuronale Netze in C\#\\[0.3em]
+       \large Labore 3 und 4: Training, Test und Hyperparameter-Experimente\\
+       mit MNIST und Fashion-MNIST}
+\author{Inalbek Akiev\\[0.2em]
+        \small Softwaretechnik, TH Köln, WS 2026/27\\
+        \small Betreuung: Elena Algorri}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Ein dreischichtiges neuronales Netz (784 Eingangs-, $h$ versteckte und 10 Ausgangsknoten) wurde in C\# mit einer Avalonia-Oberfläche implementiert und auf dem MNIST-Datensatz (handgeschriebene Ziffern) sowie dem Fashion-MNIST-Datensatz (Kleidungsstücke) trainiert. Mit den Standardeinstellungen (Lernrate 0,3, 100 Hidden-Knoten, 1 Epoche) erreicht das Netz auf den 10.000 Testbildern eine Performance von 0,9250 (MNIST) bzw. 0,7149 (Fashion). Gespeicherte und wieder geladene Gewichtsmatrizen liefern exakt dieselbe Performance. In den Hyperparameter-Experimenten war bei MNIST ein Training über 5 Epochen am besten (0,9481), bei Fashion eine kleinere Lernrate von 0,1 (0,7894). Die Ergebnisse zeigen, dass die günstigsten Hyperparameter vom Datensatz abhängen und dass einzelne Trainingsläufe wegen der zufälligen Startgewichte spürbar streuen.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Aufgabenstellung}
+%=====================================================================
+
+Ziel der Labore 3 und 4 war es, das in den vorherigen Laboren begonnene neuronale Netz fertigzustellen und damit Experimente durchzuführen. Dieser Bericht dokumentiert die Projekte 3 bis 6:
+
+\begin{itemize}
+  \item \textbf{Projekt 3:} Training mit der vollständigen MNIST-Datenbank (60.000 Bilder), Speichern der Gewichtsmatrizen und erneutes Laden.
+  \item \textbf{Projekt 4:} Test des trainierten Netzes mit den 10.000 Testbildern.
+  \item \textbf{Projekt 5:} Variation von Lernrate, Anzahl der Hidden-Knoten und Anzahl der Epochen sowie Darstellung der Loss-Kurven.
+  \item \textbf{Projekt 6:} Wiederholung der Projekte 3 bis 5 mit dem Fashion-MNIST-Datensatz von Zalando.
+\end{itemize}
+
+Die Projekte 1 und 2 (Training und Test mit 10 bzw. 100 Bildern, Bildanzeige, Performance-Berechnung) dienten als Funktionstest der Software. Ihre Screenshots befinden sich im Anhang.
+
+%=====================================================================
+\section{Implementierung}
+%=====================================================================
+
+\subsection{Aufbau des Netzes}
+
+Das Netz besteht aus drei Schichten, die vollständig miteinander verbunden sind. Die Klasse \texttt{nn3S} enthält die beiden Gewichtsmatrizen $W_{ih}$ (Eingang $\rightarrow$ Hidden, Größe $784 \times h$) und $W_{ho}$ (Hidden $\rightarrow$ Ausgang, Größe $h \times 10$). Die Anzahl der Knoten in allen drei Schichten und die Lernrate werden in der Oberfläche eingegeben, sodass beliebige Netzgrößen erzeugt werden können. Die Matrixoperationen sind in der Klasse \texttt{nnMath} gekapselt.
+
+Als Aktivierungsfunktion dient in beiden Schichten die Sigmoid-Funktion
+\begin{equation}
+  \sigma(x) = \frac{1}{1+e^{-x}}, \qquad \sigma'(x) = \sigma(x)\,\bigl(1-\sigma(x)\bigr).
+\end{equation}
+
+\subsection{Startgewichte}
+
+Beim Erzeugen eines Netzes werden alle Gewichte gleichverteilt zufällig im Intervall $[-1;\,1]$ initialisiert:
+
+\begin{lstlisting}
+wih[i, j] = random.NextDouble() * 2 - 1;  // Zufallsgewicht zwischen -1 und 1
+\end{lstlisting}
+
+Dafür wird ein einziges \texttt{Random}-Objekt pro Netz verwendet. Zwei Netze mit identischen Einstellungen starten also mit unterschiedlichen Gewichten. Das ist für die Interpretation wichtig, weil dadurch jeder Trainingslauf ein etwas anderes Ergebnis liefert (Abschnitt~\ref{sec:streuung}).
+
+\subsection{Datenaufbereitung}
+
+Jede Zeile der Datendateien enthält zuerst das Label (0 bis 9) und danach die 784 Grauwerte (0 bis 255) eines $28 \times 28$-Bildes. Die Grauwerte werden auf den Bereich $[0{,}01;\,1{,}0]$ skaliert:
+\begin{equation}
+  x_i = \frac{p_i \cdot 0{,}99}{255} + 0{,}01 .
+\end{equation}
+Der Wert 0 wird dabei vermieden, weil ein Eingang von 0 die zugehörigen Gewichte beim Lernen nicht verändern würde. Der Zielvektor erhält für die richtige Klasse den Wert 0,99 und sonst 0,01, da die Sigmoid-Funktion die Werte 0 und 1 nie ganz erreicht.
+
+\subsection{Training (Backpropagation)}
+
+Pro Bild wird zuerst die Vorwärtsrechnung durchgeführt und anschließend der Fehler zurückpropagiert:
+\begin{align}
+  \mathbf{e}_o &= \mathbf{t} - \mathbf{o}, &
+  \mathbf{e}_h &= W_{ho}\,\mathbf{e}_o, \\
+  \Delta W_{ho} &= \alpha \cdot \mathbf{h}\,\bigl(\mathbf{e}_o \odot \mathbf{o} \odot (1-\mathbf{o})\bigr)^{T}, &
+  \Delta W_{ih} &= \alpha \cdot \mathbf{x}\,\bigl(\mathbf{e}_h \odot \mathbf{h} \odot (1-\mathbf{h})\bigr)^{T}.
+\end{align}
+Dabei ist $\alpha$ die Lernrate, $\mathbf{o}$ die Ausgabe der Ausgangsschicht, $\mathbf{h}$ die Ausgabe der Hidden-Schicht und $\odot$ die elementweise Multiplikation. Die Gewichte werden nach jedem einzelnen Bild angepasst (Online-Lernen). Eine Epoche bedeutet einen vollständigen Durchlauf durch alle 60.000 Trainingsbilder.
+
+Der Faktor $\mathbf{o} \odot (1-\mathbf{o})$ bzw. $\mathbf{h} \odot (1-\mathbf{h})$ ist die Ableitung der Sigmoid-Funktion. Er wird sehr klein, wenn ein Knoten nahe 0 oder 1 \enquote{gesättigt} ist. Dieser Effekt spielt bei der Interpretation der Fashion-Ergebnisse eine Rolle.
+
+\subsection{Performance und Loss}
+
+\textbf{Performance:} Bei einer Abfrage gilt als erkannte Klasse der Ausgangsknoten mit dem größten Wert. Die Performance ist der Anteil richtig erkannter Bilder,
+\begin{equation}
+  \text{Performance} = \frac{\text{richtige Antworten}}{\text{alle Antworten}},
+\end{equation}
+und wird nach jeder Abfrage in der Oberfläche aktualisiert.
+
+\textbf{Loss:} Als Loss wird, wie in der Aufgabenstellung gefordert, die Summe der Fehlerbeträge an der Ausgangsschicht verwendet,
+\begin{equation}
+  L = \sum_{k=1}^{10} \lvert t_k - o_k \rvert .
+\end{equation}
+Da ein einzelner Wert pro Bild stark schwankt, wird der Loss über jeweils 1000 Trainingsbilder gemittelt und zusammen mit der Anzahl der bisher trainierten Bilder in eine CSV-Datei geschrieben. Bei einer Epoche ergeben sich so 60 Messpunkte. Es handelt sich um den Loss auf den \emph{Trainingsdaten} während des Trainings.
+
+\subsection{Speichern und Laden der Gewichte}
+
+Nach jedem Training werden beide Gewichtsmatrizen automatisch als Textdatei gespeichert. Die erste Zeile enthält die Netzgröße (z.\,B.\ \texttt{784,100,10}), danach folgen die Zeilen von $W_{ih}$ und $W_{ho}$. Die Zahlen werden im Round-Trip-Format (\texttt{"R"}) mit invarianter Kultur geschrieben, damit beim Laden keine Nachkommastellen verloren gehen und das deutsche Dezimalkomma keine Probleme verursacht. Der Dateiname enthält alle Einstellungen, sodass keine Datei überschrieben wird, zum Beispiel:
+
+\begin{center}
+\texttt{weights\_784-100-10\_lr0.3\_ep1\_mnist\_train.txt}
+\end{center}
+
+Die Loss-Datei erhält denselben Namen mit dem Präfix \texttt{loss\_}. Beim Laden liest das Programm die Netzgröße aus der Kopfzeile, erzeugt ein passendes Netz und setzt die Matrizen. Danach kann das Netz sofort abgefragt werden.
+
+\subsection{Benutzeroberfläche}
+
+Die Oberfläche (Abbildung~\ref{fig:gui}) ist in die Bereiche \emph{Network Setup}, \emph{Training}, \emph{Testing} und \emph{Image} gegliedert. Links zeigt eine Tabelle die Werte der einzelnen Schichten für das zuletzt verarbeitete Bild. Ist \enquote{Show Images} aktiviert, wird jedes Bild angezeigt und nach jedem Schritt erscheint ein Dialog, der erst nach Klick auf OK weitermacht. Damit das Fenster bei 60.000 Bildern bedienbar bleibt, laufen Training und Test asynchron. Alle 1000 Bilder wird kurz an die Oberfläche zurückgegeben und der Fortschritt angezeigt. Während eines Laufs sind die Schaltflächen gesperrt, damit nicht versehentlich ein zweiter Lauf gestartet wird.
+
+%=====================================================================
+\section{Versuchsdurchführung}
+%=====================================================================
+
+Für jeden Versuch wurde mit \emph{Create Network} ein neues Netz mit frischen Zufallsgewichten erzeugt, mit allen 60.000 Trainingsbildern trainiert und anschließend mit allen 10.000 Testbildern abgefragt. Die Bildanzeige war dabei ausgeschaltet. Als Basis dienen die Einstellungen der Aufgabenstellung: Lernrate 0,3, 100 Hidden-Knoten, 1 Epoche. In Projekt~5 wurde jeweils genau \emph{ein} Hyperparameter verändert, die anderen blieben auf dem Basiswert. Der Basislauf ist daher in allen drei Versuchsreihen der mittlere Messpunkt.
+
+\begin{table}[H]
+\centering
+\caption{Versuchsplan für Projekt 5 (identisch für MNIST und Fashion-MNIST)}
+\label{tab:plan}
+\begin{tabular}{lccc}
+\toprule
+Versuchsreihe & Lernrate & Hidden-Knoten & Epochen \\
+\midrule
+5a Lernrate       & \textbf{0,1 / 0,3 / 0,6} & 100 & 1 \\
+5b Hidden-Knoten  & 0,3 & \textbf{25 / 100 / 250} & 1 \\
+5c/d Epochen      & 0,3 & 100 & \textbf{1 / 3 / 5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Jede Einstellung wurde aus Zeitgründen nur einmal trainiert. Wie groß die Streuung zwischen zwei Läufen mit gleichen Einstellungen ist, wird in Abschnitt~\ref{sec:streuung} abgeschätzt.
+
+%=====================================================================
+\section{Ergebnisse MNIST}
+%=====================================================================
+
+\subsection{Projekt 3 und 4: Training mit 60.000 Bildern und Test}
+
+Das Netz wurde mit den Basiseinstellungen mit allen 60.000 Bildern trainiert. Die Gewichte wurden dabei als \texttt{weights\_784-100-10\_lr0.3\_ep1\_mnist\_train.txt} gespeichert. Die anschließende Abfrage mit den 10.000 Testbildern ergab
+
+\begin{center}
+\Large \textbf{Performance = 0,9250} \normalsize \quad (9250 von 10.000 richtig).
+\end{center}
+
+\textbf{Test des Speicherns und Ladens:} Danach wurde das Programm beendet und neu gestartet. Ohne Training wurden nur die gespeicherten Matrizen geladen und dieselben 10.000 Testbilder abgefragt. Die Performance war mit 0,9250 \emph{exakt identisch} (Abbildung~\ref{fig:gui}). Das bestätigt, dass die Gewichte vollständig und ohne Rundungsverlust gespeichert werden. Exakte Gleichheit ist hier auch zu erwarten: Die Abfrage ist eine rein deterministische Rechnung, der Zufall steckt nur in den Startgewichten vor dem Training.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P3_training_60K_lr0.3_h100_ep1.png}
+    \caption{nach dem Training mit 60.000 Bildern}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P3-P4_test_10K_nach_Laden_perf_0.925.png}
+    \caption{nach Neustart und Laden: Test mit 10.000 Bildern}
+  \end{subfigure}
+  \caption{Oberfläche während Projekt 3 und 4 (MNIST). In (b) zeigt das Bildfeld noch ein älteres Bild, weil die Bildanzeige ausgeschaltet war und das Feld dann nicht aktualisiert wird. \enquote{Recognized: 6} bezieht sich auf das letzte der 10.000 Testbilder.}
+  \label{fig:gui}
+\end{figure}
+
+Die Performance liegt etwas unter dem Wert von etwa 0,94, der in der Vorlesung für dieselben Einstellungen gezeigt wurde. Dieser Unterschied liegt im Bereich der Streuung zwischen einzelnen Läufen (Abschnitt~\ref{sec:streuung}) und deutet nicht auf einen Fehler hin. Die Fehlerquote unterscheidet sich je nach Ziffer deutlich: Die Ziffern 0 und 1 werden zu 98\,\% bis 99\,\% richtig erkannt, die Ziffern 5, 7, 2 und 4 nur zu etwa 87\,\% bis 89\,\%. Eine 1 ist nahezu immer ein senkrechter Strich, während etwa eine 5 oder 7 sehr unterschiedlich geschrieben wird und leichter mit 3, 6, 1 oder 9 verwechselt werden kann.
+
+\subsection{Projekt 5a: Lernrate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/perf_lr.pdf}
+  \caption{Performance in Abhängigkeit von der Lernrate (100 Hidden-Knoten, 1 Epoche). Links MNIST, rechts Fashion-MNIST (Abschnitt~\ref{sec:fashion}).}
+  \label{fig:lr}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{MNIST: Einfluss der Lernrate}
+\begin{tabular}{cccc}
+\toprule
+Lernrate & richtig & Performance & mittlerer Loss der letzten 1000 Bilder \\
+\midrule
+0,1 & 9399 & \textbf{0,9399} & 0,215 \\
+0,3 & 9250 & 0,9250 & 0,230 \\
+0,6 & 9018 & 0,9018 & 0,280 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Interpretation:} Die Performance sinkt mit steigender Lernrate. Die Lernrate bestimmt, wie stark die Gewichte nach jedem Bild verändert werden. Ist sie groß, wird jedes einzelne Bild stark \enquote{gelernt}, und das nächste Bild verschiebt die Gewichte wieder in eine andere Richtung. Das Netz springt dadurch um ein gutes Minimum herum, statt sich ihm anzunähern. Das zeigt auch der Loss (Abbildung~\ref{fig:losslr}): Bei Lernrate 0,6 bleibt er am Ende höher als bei 0,1. Eine sehr kleine Lernrate wäre allerdings auch nicht ideal, weil das Netz dann in einer Epoche zu wenig lernt. Das Optimum für eine Epoche liegt nach diesen Messungen bei etwa 0,1 oder darunter, was zur Kurve aus der Vorlesung passt.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/loss_lr.pdf}
+  \caption{Loss-Verlauf während einer Epoche bei verschiedenen Lernraten (Mittel über je 1000 Bilder)}
+  \label{fig:losslr}
+\end{figure}
+
+\subsection{Projekt 5b: Anzahl der Hidden-Knoten}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/perf_hidden.pdf}
+  \caption{Performance in Abhängigkeit von der Anzahl der Hidden-Knoten (Lernrate 0,3, 1 Epoche)}
+  \label{fig:hidden}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{MNIST: Einfluss der Hidden-Knoten. Die Zahl der Gewichte ist $784 \cdot h + h \cdot 10$.}
+\begin{tabular}{cccc}
+\toprule
+Hidden-Knoten & Anzahl Gewichte & richtig & Performance \\
+\midrule
+25  & 19.850  & 9097 & 0,9097 \\
+100 & 79.400  & 9250 & 0,9250 \\
+250 & 198.500 & 9428 & \textbf{0,9428} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Interpretation:} Die Hidden-Knoten bestimmen, wie viele Merkmale (z.\,B.\ Striche, Bögen, Kreuzungen) das Netz unterscheiden kann. Mit nur 25 Knoten fehlt die Kapazität: Das Netz muss 784 Eingänge auf 25 Werte zusammenfassen und verliert dabei Information, die Performance sinkt auf 0,91. Von 100 auf 250 Knoten steigt die Performance noch um knapp 2 Prozentpunkte, dafür hat das Netz aber 2,5-mal so viele Gewichte. Da jedes Gewicht bei jedem Bild berechnet und angepasst wird, steigt der Rechenaufwand und damit die Trainingszeit etwa im selben Verhältnis. Der Nutzen weiterer Knoten nimmt also ab, während die Kosten linear wachsen. 100 Knoten sind für MNIST ein guter Kompromiss.
+
+\subsection{Projekt 5c: Anzahl der Epochen}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/perf_epochs.pdf}
+  \caption{Performance in Abhängigkeit von der Anzahl der Epochen (Lernrate 0,3, 100 Hidden-Knoten)}
+  \label{fig:epochs}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{MNIST: Einfluss der Epochen und mittlerer Loss je Epoche}
+\begin{tabular}{ccccccc}
+\toprule
+Epochen & Performance & \multicolumn{5}{c}{mittlerer Loss in Epoche} \\
+        &             & 1 & 2 & 3 & 4 & 5 \\
+\midrule
+1 & 0,9250 & 0,359$^{*}$ & & & & \\
+3 & 0,9427 & 0,359 & 0,278 & 0,259 & & \\
+5 & \textbf{0,9481} & 0,358 & 0,275 & 0,256 & 0,248 & 0,239 \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\footnotesize $^{*}$ Wert aus dem 3-Epochen-Lauf übernommen, da die erste Epoche gleich abläuft.
+\end{table}
+
+\textbf{Interpretation:} Mit mehr Epochen sieht das Netz jedes Trainingsbild mehrmals und kann die Gewichte weiter verfeinern. Die Performance steigt von 0,9250 (1 Epoche) auf 0,9427 (3 Epochen) und 0,9481 (5 Epochen). Der größte Gewinn entsteht bei der zweiten und dritten Epoche, danach wird der Zuwachs kleiner. Der mittlere Trainings-Loss fällt ebenfalls in jeder Epoche, aber jedes Mal um weniger (0,083, dann 0,019, 0,008, 0,009).
+
+Bei zu vielen Epochen besteht die Gefahr von \emph{Overfitting}: Das Netz lernt dann Eigenheiten der Trainingsbilder auswendig und wird auf neuen Bildern wieder schlechter. Bis 5 Epochen ist davon nichts zu sehen, die Testperformance steigt noch. Laut Vorlesung liegt der Wendepunkt bei diesem Netz erst bei etwa 5 bis 7 Epochen. Um ihn sicher zu finden, wären weitere Läufe mit mehr Epochen nötig.
+
+\subsection{Projekt 5d: Loss-Verlauf}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/loss_epochs_mnist.pdf}
+  \caption{MNIST: Loss während des Trainings mit 1, 3 und 5 Epochen. Ein Messpunkt entspricht dem Mittel über 1000 Bilder, die gepunkteten Linien markieren die Epochengrenzen.}
+  \label{fig:lossmnist}
+\end{figure}
+
+\textbf{Interpretation:} Alle drei Kurven zeigen denselben typischen Verlauf. In den ersten paar tausend Bildern fällt der Loss sehr schnell von etwa 0,9 auf unter 0,4. Das Netz lernt hier zuerst die groben Unterschiede zwischen den Ziffern. Danach wird die Kurve flacher, weil nur noch feine Unterschiede gelernt werden. An jeder Epochengrenze sinkt der Loss leicht ab, weil das Netz die Bilder nun schon einmal gesehen hat. Die Kurve schwankt dauerhaft um etwa $\pm 0{,}03$. Das liegt daran, dass manche Gruppen von 1000 Bildern mehr schwierige Ziffern enthalten als andere, und am Online-Lernen, bei dem jedes Bild die Gewichte sofort verändert.
+
+%=====================================================================
+\section{Ergebnisse Fashion-MNIST (Projekt 6)}
+\label{sec:fashion}
+%=====================================================================
+
+Fashion-MNIST hat dasselbe Format wie MNIST, enthält aber Bilder von zehn Kleidungsklassen: T-Shirt/Top, Hose, Pullover, Kleid, Mantel, Sandale, Hemd, Sneaker, Tasche und Stiefelette. Die Projekte 3 bis 5 wurden mit denselben Einstellungen wiederholt.
+
+\subsection{Projekt 3 und 4 mit Fashion-MNIST}
+
+Mit den Basiseinstellungen erreichte das Netz auf den 10.000 Fashion-Testbildern
+
+\begin{center}
+\Large \textbf{Performance = 0,7149} \normalsize \quad (7149 von 10.000 richtig).
+\end{center}
+
+Auch hier lieferte das Laden der gespeicherten Matrizen nach einem Neustart exakt dieselbe Performance (Abbildung~\ref{fig:guifashion}). Die Performance ist damit über 20 Prozentpunkte schlechter als bei MNIST.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-3_fashion_training_lr0.3_h100_ep1_perf_0.7149.png}
+    \caption{nach Training und Test}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-4_fashion_test_nach_Laden_perf_0.7149.png}
+    \caption{nach Neustart und Laden}
+  \end{subfigure}
+  \caption{Fashion-MNIST, Projekt 3 und 4: identische Performance vor und nach dem Laden}
+  \label{fig:guifashion}
+\end{figure}
+
+\subsection{Projekt 5 mit Fashion-MNIST}
+
+\begin{table}[H]
+\centering
+\caption{Fashion-MNIST: alle Versuche im Vergleich zu MNIST}
+\label{tab:fashion}
+\begin{tabular}{llcccc}
+\toprule
+Reihe & Einstellung & MNIST & Fashion & Fashion-Loss$^{*}$ \\
+\midrule
+Basis & lr 0,3 / h 100 / 1 Ep.  & 0,9250 & 0,7149 & 0,781 \\
+5a    & lr \textbf{0,1}          & 0,9399 & \textbf{0,7894} & 0,640 \\
+      & lr \textbf{0,6}          & 0,9018 & 0,6725 & 0,839 \\
+5b    & h \textbf{25}            & 0,9097 & 0,7097 & 0,818 \\
+      & h \textbf{250}           & 0,9428 & 0,7010 & 0,750 \\
+5c    & \textbf{3} Epochen       & 0,9427 & 0,7566 & 0,660 \\
+      & \textbf{5} Epochen       & \textbf{0,9481} & 0,7183 & 0,639 \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\footnotesize $^{*}$ mittlerer Trainings-Loss in der letzten Epoche
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/loss_epochs_fashion.pdf}
+  \caption{Fashion-MNIST: Loss während des Trainings mit 1, 3 und 5 Epochen (Projekt 5d)}
+  \label{fig:lossfashion}
+\end{figure}
+
+\textbf{Lernrate (5a):} Die Lernrate hat bei Fashion den mit Abstand größten Einfluss. Mit 0,1 statt 0,3 steigt die Performance um 7,5 Prozentpunkte auf 0,7894, mit 0,6 fällt sie auf 0,6725. In Abbildung~\ref{fig:losslr} (rechts) sieht man, dass der Loss bei Lernrate 0,3 und 0,6 nach wenigen tausend Bildern bei etwa 0,75 bis 0,85 stehen bleibt, während er bei 0,1 weiter auf etwa 0,6 sinkt. Bei MNIST war der Effekt der Lernrate in dieselbe Richtung, aber viel schwächer. Warum Fashion so empfindlich reagiert, wird in Abschnitt~\ref{sec:warum} erklärt.
+
+\textbf{Hidden-Knoten (5b):} Anders als bei MNIST bringt eine größere Hidden-Schicht bei Lernrate 0,3 keinen Vorteil: 25, 100 und 250 Knoten liegen alle bei etwa 0,70 bis 0,71. Die Unterschiede sind kleiner als die Streuung zwischen zwei Läufen (Abschnitt~\ref{sec:streuung}). Das deutet darauf hin, dass bei diesen Einstellungen nicht die Kapazität des Netzes der Engpass ist, sondern der Lernvorgang selbst. Zusätzliche Knoten helfen nicht, wenn das Netz sie mit zu großen Lernschritten nicht sinnvoll trainieren kann.
+
+\textbf{Epochen (5c/d):} Mit 3 Epochen steigt die Performance auf 0,7566, mit 5 Epochen liegt sie jedoch wieder bei 0,7183. Der Trainings-Loss fällt dabei über alle 5 Epochen stetig (0,750, 0,698, 0,660, 0,645, 0,639). Auf den ersten Blick sieht das wie Overfitting aus, weil das Netz auf den Trainingsdaten besser und auf den Testdaten schlechter wird. Dagegen spricht aber, dass der Trainings-Loss mit 0,64 noch sehr hoch ist (MNIST: 0,24). Das Netz hat die Trainingsbilder also keineswegs auswendig gelernt. Wahrscheinlicher ist, dass der Rückgang von 3 auf 5 Epochen auf die große Streuung bei Lernrate 0,3 zurückgeht: Der Endzustand eines Laufs hängt stark davon ab, welche Bilder zuletzt trainiert wurden. Ein sicherer Nachweis wäre nur mit mehreren Läufen pro Einstellung möglich.
+
+\subsection{Welche Klassen verwechselt werden}
+
+Um besser zu verstehen, warum Fashion schwieriger ist, wurden die gespeicherten Gewichte des besten Fashion-Laufs (Lernrate 0,1) ausgewertet und für jedes Testbild die erkannte mit der tatsächlichen Klasse verglichen (Abbildung~\ref{fig:confusion}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{figures/confusion_fashion_lr0.1.pdf}
+  \caption{Verwechslungsmatrix für Fashion-MNIST (Lernrate 0,1, 100 Hidden-Knoten, 1 Epoche). Jede Zeile enthält die 1000 Testbilder einer Klasse. Die Diagonale zeigt richtige Antworten.}
+  \label{fig:confusion}
+\end{figure}
+
+Die Matrix zeigt deutlich zwei Gruppen:
+\begin{itemize}
+  \item \textbf{Gut erkannt (über 90\,\%):} Hose, Sneaker, Tasche und Stiefelette. Diese Klassen haben eine eindeutige Form. Wenn Schuhe verwechselt werden, dann fast nur untereinander (Sandale, Sneaker, Stiefelette).
+  \item \textbf{Schlecht erkannt:} Pullover (34\,\%), Hemd (56\,\%), T-Shirt/Top (75\,\%) und Mantel (76\,\%). Alle vier sind Oberteile mit ähnlichem Umriss. 400 der 1000 Pullover wurden als Hemd erkannt und 223 als Mantel. Im Basislauf mit Lernrate 0,3 wurden sogar nur 8\,\% der Hemden richtig erkannt.
+\end{itemize}
+
+Bei $28 \times 28$ Pixeln in Graustufen unterscheiden sich ein Hemd und ein Pullover vor allem durch feine Details wie Knopfleiste, Kragen oder Stoffmuster. Ein Netz, das jedes Pixel einzeln gewichtet und keine räumlichen Zusammenhänge kennt, kann diese Details nur schwer erfassen. Bei MNIST sind die Klassen dagegen schon an der groben Form unterscheidbar.
+
+%=====================================================================
+\section{Diskussion}
+%=====================================================================
+
+\subsection{Streuung zwischen einzelnen Läufen}
+\label{sec:streuung}
+
+Bei Fashion-MNIST wurde der Basislauf zweimal mit identischen Einstellungen trainiert. Der erste Lauf erreichte 0,665, der zweite 0,7149. Das ist ein Unterschied von 5 Prozentpunkten, nur weil die zufälligen Startgewichte unterschiedlich waren. Bei MNIST liegt unser Basiswert von 0,9250 etwa 1,5 Prozentpunkte unter dem Wert aus der Vorlesung, was auf eine deutlich kleinere Streuung hindeutet.
+
+Daraus folgt für die Interpretation:
+\begin{itemize}
+  \item Unterschiede, die kleiner als diese Streuung sind, dürfen nicht als Effekt des Hyperparameters gedeutet werden. Das betrifft vor allem die Hidden-Knoten bei Fashion und den Vergleich 3 gegen 5 Epochen bei Fashion.
+  \item Belastbar sind die großen und gleichgerichteten Effekte: die schlechtere Performance bei Lernrate 0,6 in beiden Datensätzen, die deutlich bessere Performance bei Lernrate 0,1 für Fashion, die zu kleine Kapazität bei 25 Hidden-Knoten für MNIST und der stetige Anstieg über die Epochen bei MNIST.
+  \item Für sichere Aussagen müsste jede Einstellung mehrmals trainiert und der Mittelwert mit Streuung angegeben werden.
+\end{itemize}
+
+\subsection{Warum Fashion-MNIST so empfindlich auf die Lernrate reagiert}
+\label{sec:warum}
+
+Ein Vergleich der beiden Datensätze zeigt einen deutlichen Unterschied in den Eingangsdaten: Ein MNIST-Bild hat im Mittel etwa 150 Pixel, die nicht schwarz sind, ein Fashion-Bild dagegen etwa 390. Die Summe aller skalierten Eingänge ist bei Fashion mit durchschnittlich 230 etwa doppelt so groß wie bei MNIST (111). Da jeder Hidden-Knoten eine gewichtete Summe aller Eingänge bildet, werden seine Eingangswerte bei Fashion entsprechend größer. In den trainierten Basisnetzen liegt der mittlere Betrag der Hidden-Eingänge bei 43 (Fashion) gegenüber 24 (MNIST).
+
+Für die Sigmoid-Funktion bedeutet ein Eingang mit großem Betrag, dass der Knoten gesättigt ist (Ausgabe fast genau 0 oder 1). Dort ist die Ableitung $\sigma'$ nahezu null, und in der Lernregel kommt kaum noch ein Korrektursignal an. In allen trainierten Netzen ist ein Großteil der Hidden-Ausgaben gesättigt, bei MNIST etwa 95\,\%, bei Fashion mit Lernrate 0,3 etwa 98\,\%. Bei MNIST reicht die Sättigung aus, um Ziffern als \enquote{Merkmal vorhanden / nicht vorhanden} zu kodieren. Bei Fashion ginge es aber gerade um feine Unterschiede, die in gesättigten Knoten verloren gehen.
+
+Die Lernrate verstärkt diesen Effekt: Jede Gewichtsänderung ist proportional zur Lernrate \emph{und} zum Eingangswert. Bei Fashion sind beide groß, die Gewichte wachsen deshalb schneller (größtes Gewicht nach dem Training: 5,9 bei Lernrate 0,3 gegenüber 3,0 bei Lernrate 0,1), und die Hidden-Knoten geraten schneller in die Sättigung. Mit Lernrate 0,1 ist der mittlere Hidden-Eingang nur 18, und der Anteil gesättigter Ausgaben sinkt auf 91\,\%. Das Netz behält damit mehr Knoten im empfindlichen Bereich und lernt weiter, was sich im weiter fallenden Loss in Abbildung~\ref{fig:losslr} zeigt.
+
+\textbf{Folgerung:} Die günstigsten Hyperparameter hängen vom Datensatz ab. Die Lernrate 0,3, die für MNIST brauchbar ist, ist für Fashion deutlich zu groß. Für Fashion wäre als nächster Schritt eine noch kleinere Lernrate (z.\,B.\ 0,05 oder 0,03) zu testen, kombiniert mit mehreren Epochen.
+
+\subsection{Grenzen der Versuche}
+
+\begin{itemize}
+  \item Jede Einstellung wurde nur einmal trainiert (siehe oben).
+  \item Die Hyperparameter wurden anhand der Testdaten verglichen. Streng genommen sollte man dafür einen eigenen Validierungsdatensatz aus den Trainingsdaten abtrennen und die Testdaten erst ganz am Ende benutzen. Sonst wählt man Einstellungen, die zufällig gut zu genau diesen 10.000 Testbildern passen.
+  \item Der aufgezeichnete Loss ist ein Trainings-Loss. Overfitting lässt sich damit allein nicht erkennen, dazu wird zusätzlich die Testperformance benötigt.
+  \item Die Gewichte werden im Intervall $[-1;\,1]$ initialisiert, unabhängig von der Anzahl der Eingänge. Eine Initialisierung, die mit der Anzahl der Eingänge skaliert wird (z.\,B.\ Standardabweichung $1/\sqrt{784}$), würde die Hidden-Eingänge zu Beginn kleiner halten. In einem kurzen Gegentest außerhalb der App verbesserte das allein das Fashion-Ergebnis jedoch kaum. Entscheidend war die Lernrate.
+\end{itemize}
+
+%=====================================================================
+\section{Fazit}
+%=====================================================================
+
+Das implementierte Netz erfüllt alle Anforderungen: Es lässt sich mit beliebiger Größe erzeugen, mit Dateien beliebiger Länge trainieren und testen, zeigt Bilder und Performance an und speichert und lädt seine Gewichte verlustfrei. Auf MNIST erreicht es mit den Standardeinstellungen 0,9250 und im besten Versuch (5 Epochen) 0,9481.
+
+Die Experimente zeigen drei Kernaussagen:
+\begin{enumerate}
+  \item \textbf{Die Lernrate ist der empfindlichste Hyperparameter.} Zu große Lernraten verschlechtern beide Datensätze, bei Fashion-MNIST um bis zu 12 Prozentpunkte zwischen 0,1 und 0,6.
+  \item \textbf{Mehr ist nicht automatisch besser.} Mehr Hidden-Knoten und mehr Epochen helfen bei MNIST, aber mit abnehmendem Nutzen und steigender Rechenzeit. Bei Fashion helfen sie mit Lernrate 0,3 kaum, weil der Lernvorgang selbst der Engpass ist.
+  \item \textbf{Ein einfaches Netz stößt bei Fashion-MNIST an Grenzen.} Formähnliche Klassen wie Hemd, Pullover und Mantel werden häufig verwechselt, weil das Netz einzelne Pixel und keine räumlichen Strukturen auswertet.
+\end{enumerate}
+
+Wegen der deutlichen Streuung zwischen Läufen mit gleichen Einstellungen sollten weitere Versuche jede Einstellung mehrfach wiederholen und die Hyperparameter auf einem eigenen Validierungsdatensatz auswählen.
+
+%=====================================================================
+\appendix
+\section{Anhang: Screenshots}
+%=====================================================================
+
+\subsection*{Projekt 1 und 2 (Funktionstest)}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.32\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P1a_training_mnist_10_mit_Bildern.png}
+    \caption{1a: Training mnist\_10 mit Bildanzeige}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.32\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P1b_training_mnist_train_100.png}
+    \caption{1b: Training mit 100 Bildern}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.32\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P2_test_mnist_test_10_perf_0.80.png}
+    \caption{2: Test mnist\_test\_10, Performance 0,80}
+  \end{subfigure}
+  \caption{Projekte 1 und 2. Hinweis: Die bereitgestellte Datei \texttt{mnist\_test\_10.txt} ist inhaltsgleich mit \texttt{mnist\_10.txt}. Die 0,80 misst daher das Wiedererkennen bereits gesehener Bilder und ist keine echte Testperformance.}
+\end{figure}
+
+\subsection*{Projekt 5 (MNIST)}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5a_lr0.1_h100_ep1_perf_0.9399.png}
+    \caption{Lernrate 0,1: 0,9399}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5a_lr0.6_h100_ep1_perf_0.9018.png}
+    \caption{Lernrate 0,6: 0,9018}
+  \end{subfigure}
+
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5b_lr0.3_h25_ep1_perf_0.9097.png}
+    \caption{25 Hidden-Knoten: 0,9097}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5b_lr0.3_h250_ep1_perf_0.9428.png}
+    \caption{250 Hidden-Knoten: 0,9428}
+  \end{subfigure}
+
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5c_lr0.3_h100_ep3_perf_0.9427.png}
+    \caption{3 Epochen: 0,9427}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P5c_lr0.3_h100_ep5_perf_0.9481.png}
+    \caption{5 Epochen: 0,9481}
+  \end{subfigure}
+  \caption{MNIST, Projekt 5: Screenshots nach dem Test mit 10.000 Bildern}
+\end{figure}
+
+\subsection*{Projekt 6 (Fashion-MNIST)}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5a_fashion_lr0.1_h100_ep1_perf_0.7894.png}
+    \caption{Lernrate 0,1: 0,7894}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5a_fashion_lr0.6_h100_ep1_perf_0.6725.png}
+    \caption{Lernrate 0,6: 0,6725}
+  \end{subfigure}
+
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5b_fashion_lr0.3_h25_ep1_perf_0.7097.png}
+    \caption{25 Hidden-Knoten: 0,7097}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5b_fashion_lr0.3_h250_ep1_perf_0.7010.png}
+    \caption{250 Hidden-Knoten: 0,7010}
+  \end{subfigure}
+
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5c_fashion_lr0.3_h100_ep3_perf_0.7566.png}
+    \caption{3 Epochen: 0,7566}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\linewidth]{screenshots/P6-5c_fashion_lr0.3_h100_ep5_perf_0.7183.png}
+    \caption{5 Epochen: 0,7183}
+  \end{subfigure}
+  \caption{Fashion-MNIST, Projekt 6: Screenshots nach dem Test mit 10.000 Bildern}
+\end{figure}
+
+\section{Anhang: Abgegebene Dateien}
+
+\begin{itemize}
+  \item C\#-Projekt \texttt{NeuralNetworks-1}
+  \item Gewichte MNIST, 60.000 Bilder (Projekt 3):\\ \texttt{weights\_784-100-10\_lr0.3\_ep1\_mnist\_train.txt}
+  \item Gewichte aller weiteren Versuche (MNIST und Fashion) mit den zugehörigen Loss-Dateien
+  \item \texttt{Ergebnisse.csv}: alle Messwerte
+  \item \texttt{plots.py}: Skript, mit dem die Diagramme aus den CSV-Dateien erzeugt wurden
+\end{itemize}
+
+\end{document}

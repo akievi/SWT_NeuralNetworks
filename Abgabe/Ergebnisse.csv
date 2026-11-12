@@ -1,0 +1,15 @@
+dataset,experiment,learning_rate,hidden_nodes,epochs,train_images,test_images,correct,performance
+mnist,baseline,0.3,100,1,60000,10000,9250,0.9250
+mnist,learning_rate,0.1,100,1,60000,10000,9399,0.9399
+mnist,learning_rate,0.6,100,1,60000,10000,9018,0.9018
+mnist,hidden_nodes,0.3,25,1,60000,10000,9097,0.9097
+mnist,hidden_nodes,0.3,250,1,60000,10000,9428,0.9428
+mnist,epochs,0.3,100,3,60000,10000,9427,0.9427
+mnist,epochs,0.3,100,5,60000,10000,9481,0.9481
+fashion,baseline,0.3,100,1,60000,10000,7149,0.7149
+fashion,learning_rate,0.1,100,1,60000,10000,7894,0.7894
+fashion,learning_rate,0.6,100,1,60000,10000,6725,0.6725
+fashion,hidden_nodes,0.3,25,1,60000,10000,7097,0.7097
+fashion,hidden_nodes,0.3,250,1,60000,10000,7010,0.7010
+fashion,epochs,0.3,100,3,60000,10000,7566,0.7566
+fashion,epochs,0.3,100,5,60000,10000,7183,0.7183
