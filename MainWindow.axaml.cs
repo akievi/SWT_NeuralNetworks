@@ -244,7 +244,7 @@ public partial class MainWindow : Window
         {
             Title = "Open Training File",
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt", "*.csv" } } }
         });
 
         if (files.Count == 0)
@@ -262,7 +262,7 @@ public partial class MainWindow : Window
         {
             Title = "Load Weight Matrices",
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt" } } }
+            FileTypeFilter = new[] { new FilePickerFileType("Text files") { Patterns = new[] { "*.txt", "*.csv" } } }
         });
         if (files.Count == 0)
         {
