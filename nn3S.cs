@@ -18,6 +18,7 @@ namespace NeuralNetworks_1
         double[] output_errors;
         double[] hidden_errors;
         double learningRate;
+        Random random = new Random();
         nnMath nnMathO = new nnMath();
 
         public double[,] WIH { get { return wih; } set { wih = value; } }
@@ -44,25 +45,21 @@ namespace NeuralNetworks_1
             wih = new double[inodes, hnodes];
             who = new double[hnodes, onodes];
 
-            wih[0, 0] = 0.9; //spalte, reihe
-            wih[1, 0] = 0.3;
-            wih[2, 0] = 0.4;
-            wih[0, 1] = 0.2;
-            wih[1, 1] = 0.8;
-            wih[2, 1] = 0.2;
-            wih[0, 2] = 0.1;
-            wih[1, 2] = 0.5;
-            wih[2, 2] = 0.6;
+            for (int i = 0; i < inodes; i++)
+            {
+                for (int j = 0; j < hnodes; j++)
+                {
+                    wih[i, j] = random.NextDouble() * 2 - 1; // Random weight between -1 and 1
+                }
+            }
 
-            who[0, 0] = 0.3;
-            who[1, 0] = 0.7;
-            who[2, 0] = 0.5;
-            who[0, 1] = 0.6;
-            who[1, 1] = 0.5;
-            who[2, 1] = 0.2;
-            who[0, 2] = 0.8;
-            who[1, 2] = 0.1;
-            who[2, 2] = 0.9;
+            for (int i = 0; i < hnodes; i++)
+            {
+                for (int j = 0; j < onodes; j++)
+                {
+                    who[i, j] = random.NextDouble() * 2 - 1; // Random weight between -1 and 1
+                }
+            }
         }
 
         public void queryNN(double[] inputs)
